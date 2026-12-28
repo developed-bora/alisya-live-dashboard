@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=6.0, user-scalable=yes, viewport-fit=cover">
   <title>Zy Schedule — Official Work Schedule &amp; Live Availability</title>
   <meta name="theme-color" content="#0B1324">
-  <meta name="ui-build" content="v27.0-atelier-luxe" data-ui-build="v27.0-atelier-luxe">
+  <meta name="ui-build" content="v27.1-multiyear-pro" data-ui-build="v27.1-multiyear-pro">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1138,9 +1138,36 @@
     };
 
     const addDaysToDateStr = (dateStr, daysToAdd) => {
-      const [y, m, d] = String(dateStr || '').split('-').map(Number);
+      const parts = String(dateStr || '').split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return '';
+      const [y, m, d] = parts;
       const dt = new Date(Date.UTC(y, m - 1, d + (Number(daysToAdd) || 0)));
       return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    const getDaysInMonthUTC = (year, monthZero) => {
+      const y = Number(year), m = Number(monthZero);
+      if (!isFinite(y) || !isFinite(m)) return 31;
+      return new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    };
+
+    const getFirstDayOffsetUTC = (year, monthZero) => {
+      const y = Number(year), m = Number(monthZero);
+      if (!isFinite(y) || !isFinite(m)) return 0;
+      return new Date(Date.UTC(y, m, 1)).getUTCDay();
+    };
+
+    const formatMinutesWrap = (mins) => {
+      const mod = ((Math.round(Number(mins) || 0) % 1440) + 1440) % 1440;
+      return `${String(Math.floor(mod / 60)).padStart(2, '0')}:${String(mod % 60).padStart(2, '0')}`;
+    };
+
+    const isAllDayOffItem = (s) => {
+      if (!s || typeof s !== 'object') return false;
+      if (s.status === 'OFF') return true;
+      const isFullDayRange = s.start_time === '00:00' && (s.end_time === '23:59' || s.end_time === '00:00');
+      if (isFullDayRange && (s.status === 'Sakit' || s.status === 'SAKIT' || s.status === 'Sakit / Medis')) return true;
+      return false;
     };
 
     const TRANSLATIONS = {
@@ -1285,8 +1312,38 @@
       });
       const prevRealTodayRef = useRef(realTodayStr);
 
-      const [currentYear, setCurrentYear] = useState(() => getWibParts().year);
-      const [currentMonth, setCurrentMonth] = useState(() => getWibParts().monthZero);
+      const [currentYear, setCurrentYear] = useState(() => {
+        try {
+          const d = new URLSearchParams(window.location.search).get('date');
+          if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) return Number(d.slice(0, 4));
+        } catch (e) {}
+        return getWibParts().year;
+      });
+      const [currentMonth, setCurrentMonth] = useState(() => {
+        try {
+          const d = new URLSearchParams(window.location.search).get('date');
+          if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) return Number(d.slice(5, 7)) - 1;
+        } catch (e) {}
+        return getWibParts().monthZero;
+      });
+
+      const navigateToYearMonth = (nextYear, nextMonthZero) => {
+        const y = Math.max(1970, Math.min(2100, Number(nextYear) || getWibParts().year));
+        let m = Number(nextMonthZero);
+        let adjY = y;
+        if (!isFinite(m)) m = 0;
+        while (m < 0) { m += 12; adjY -= 1; }
+        while (m > 11) { m -= 12; adjY += 1; }
+        setCurrentYear(adjY);
+        setCurrentMonth(m);
+        const wp = getWibParts();
+        const targetPrefix = `${adjY}-${String(m + 1).padStart(2, '0')}-`;
+        setSelectedDate(prev => {
+          if (prev && prev.startsWith(targetPrefix)) return prev;
+          if (adjY === wp.year && m === wp.monthZero) return wp.dateStr;
+          return `${targetPrefix}01`;
+        });
+      };
 
       useEffect(() => {
         if (prevRealTodayRef.current !== realTodayStr) {
@@ -1296,7 +1353,7 @@
       }, [realTodayStr]);
 
       useEffect(() => {
-        if (selectedDate) {
+        if (selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
           const [y, m] = selectedDate.split('-').map(Number);
           if (y && m) { setCurrentYear(y); setCurrentMonth(m - 1); }
         }
@@ -1462,6 +1519,23 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const [bulkModalOpen, setBulkModalOpen] = useState(false);
       const [bulkYear, setBulkYear] = useState(() => getWibParts().year);
       const [bulkMonth, setBulkMonth] = useState(() => getWibParts().monthZero);
+
+      const availableYears = useMemo(() => {
+        let minY = Math.min(2020, wibNow.year - 3, currentYear - 2, bulkYear - 2, customStatYear - 2);
+        let maxY = Math.max(wibNow.year + 20, currentYear + 5, bulkYear + 5, customStatYear + 5);
+        schedules.forEach(s => {
+          if (s && typeof s.date === 'string' && /^\d{4}-/.test(s.date)) {
+            const sy = Number(s.date.slice(0, 4));
+            if (sy >= 1970 && sy <= 2100) {
+              if (sy < minY) minY = sy;
+              if (sy > maxY) maxY = sy;
+            }
+          }
+        });
+        const list = [];
+        for (let y = minY; y <= maxY; y++) list.push(y);
+        return list;
+      }, [wibNow.year, currentYear, bulkYear, customStatYear, schedules]);
       const [bulkPatternText, setBulkPatternText] = useState('');
       const [bulkReplaceExisting, setBulkReplaceExisting] = useState(true);
       const [bulkProtectPastDates, setBulkProtectPastDates] = useState(true);
@@ -1492,12 +1566,12 @@ const [pinInputModal, setPinInputModal] = useState(false);
       };
 
       const parseBulkShiftTokens = (rawText, maxDays) => {
-        const rawNoNl = String(rawText || '').replace(/\r/g, '').replace(/\n/g, ' ');
-        if (!rawNoNl.trim()) return Array(maxDays).fill('');
-        const isTab = rawNoNl.includes('\t');
+        const cleaned = String(rawText || '').replace(/\r/g, '');
+        if (!cleaned.trim()) return Array(maxDays).fill('');
+        const isTab = cleaned.includes('\t');
         const parts = isTab
-          ? rawNoNl.split('\t')
-          : rawNoNl.trim().split(/[,\s;]+/).filter(Boolean);
+          ? cleaned.replace(/\n/g, '\t').split('\t')
+          : cleaned.trim().split(/[,\s;|/]+/).filter(Boolean);
         const tokens = [];
         for (let i = 0; i < maxDays; i++) {
           if (i >= parts.length) { tokens.push(''); continue; }
@@ -1528,7 +1602,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
       };
 
       const handleLoadExistingMonthToBulk = (yr = bulkYear, mo = bulkMonth, silent = false) => {
-        const totalDays = new Date(yr, mo + 1, 0).getDate();
+        const totalDays = getDaysInMonthUTC(yr, mo);
         const mPref = `${yr}-${String(mo + 1).padStart(2, '0')}-`;
         const tokens = Array(totalDays).fill('L');
         let foundShifts = 0;
@@ -1582,7 +1656,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
 
       // 🧠 V19.0: MESIN SIMULASI & EKSEKUSI 2-PASS (SINGLE SOURCE OF TRUTH UNTUK PRATINJAU & SIMPAN)
       const simulateBulkMonthPlan = (yr, mo, patternRaw, opts) => {
-        const totalDays = new Date(yr, mo + 1, 0).getDate();
+        const totalDays = getDaysInMonthUTC(yr, mo);
         const tokens = parseBulkShiftTokens(patternRaw, totalDays);
         const monthPrefix = `${yr}-${String(mo + 1).padStart(2, '0')}-`;
         const momBrand = brands.find(b => b.id === 'b_momuung');
@@ -1858,6 +1932,9 @@ const [pinInputModal, setPinInputModal] = useState(false);
         };
 
         const placedMainByDate = new Map();
+        finalBaseKept.forEach(m => {
+          if (m && m.brand_id === 'b_momuung' && m.status === 'LIVE' && !m.is_travel_block) placedMainByDate.set(m.date, m);
+        });
         placedMains.forEach(m => {
           if (m.brand_id === 'b_momuung' && m.status === 'LIVE') placedMainByDate.set(m.date, m);
         });
@@ -2034,7 +2111,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         }
 
         // Simpan snapshot Undo sebelum menimpa ke Firebase
-        const monthLbl = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date(bulkYear, bulkMonth, 1));
+        const monthLbl = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(bulkYear, bulkMonth, 1)));
         setBulkUndoSnapshot({
           prevSchedules: JSON.parse(JSON.stringify(schedules.filter(s => s && !s.is_public_hold_stub))),
           label: `Input Bulanan ${monthLbl}`,
@@ -2119,11 +2196,10 @@ const [pinInputModal, setPinInputModal] = useState(false);
         if (activeTab !== 'calendar') return;
         if (enteringCalendar) {
           const wp = getWibParts();
-          setCurrentYear(wp.year);
-          setCurrentMonth(wp.monthZero);
-          setSelectedDate(wp.dateStr);
-          const t1 = setTimeout(() => scrollMatrixToNow(true), 120);
-          return () => clearTimeout(t1);
+          if (currentYear === wp.year && currentMonth === wp.monthZero) {
+            const t1 = setTimeout(() => scrollMatrixToNow(true), 120);
+            return () => clearTimeout(t1);
+          }
         }
       }, [activeTab]);
 
@@ -2270,13 +2346,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         Sakit: 'b_sakit',
         'Sakit / Medis': 'b_sakit'
       };
-      const isAllDayOffItem = (s) => {
-        if (!s) return false;
-        if (s.status === 'OFF') return true;
-        const isFullDayRange = s.start_time === '00:00' && (s.end_time === '23:59' || s.end_time === '00:00');
-        if (isFullDayRange && (s.status === 'Sakit' || s.status === 'SAKIT' || s.status === 'Sakit / Medis')) return true;
-        return false;
-      };
+
 
       const buildAutoScheduleTitle = (brandId, statusVal, customNameOverride = '') => {
         const act = ACTIVITY_TYPE_OPTIONS.find(a => a.value === statusVal);
@@ -2996,14 +3066,14 @@ const [pinInputModal, setPinInputModal] = useState(false);
         notify('Riwayat akses sudah dibersihkan.');
       };
       const getHariNama = (dateString) => {
-        if (!dateString) return '-';
+        if (!dateString || typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return '-';
         const [y, m, d] = dateString.split('-').map(Number);
-        return new Intl.DateTimeFormat(t.locale, { weekday: 'long' }).format(new Date(y, m - 1, d));
+        return new Intl.DateTimeFormat(t.locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
       };
 
-      const daysInMonth = useMemo(() => new Date(currentYear, currentMonth + 1, 0).getDate(), [currentYear, currentMonth]);
-      const firstDayOffset = useMemo(() => new Date(currentYear, currentMonth, 1).getDay(), [currentYear, currentMonth]);
-      const monthName = useMemo(() => new Intl.DateTimeFormat(t.locale, { month: 'long' }).format(new Date(currentYear, currentMonth, 1)), [currentYear, currentMonth, t.locale]);
+      const daysInMonth = useMemo(() => getDaysInMonthUTC(currentYear, currentMonth), [currentYear, currentMonth]);
+      const firstDayOffset = useMemo(() => getFirstDayOffsetUTC(currentYear, currentMonth), [currentYear, currentMonth]);
+      const monthName = useMemo(() => new Intl.DateTimeFormat(t.locale, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(currentYear, currentMonth, 1))), [currentYear, currentMonth, t.locale]);
 
       const getSessionTimeState = (item) => {
         if (item.date < realTodayStr) return 'done';
@@ -3105,7 +3175,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         const viewY = currentYear;
         const viewM = currentMonth + 1;
         const viewMonthPrefix = `${viewY}-${String(viewM).padStart(2, '0')}-`;
-        const viewDaysCount = new Date(viewY, viewM, 0).getDate();
+        const viewDaysCount = getDaysInMonthUTC(viewY, viewM - 1);
 
         let completedLiveHours = 0;
         let completedLiveSessions = 0;
@@ -3326,7 +3396,8 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const shortBreakWarnings = useMemo(() => {
         const map = {}, grouped = {};
         schedules.forEach(s => {
-          if (s.status === 'Tidur' || s.brand_id === 'b_sleep' || s.status === 'OFF' || s.brand_id === 'b_sakit' || s.status === 'Sakit' || s.status === 'Dokter / Periksa' || s.status === 'Sakit / Medis') return;
+          if (!s || typeof s.date !== 'string' || !s.start_time || !s.end_time) return;
+          if (s.status === 'Tidur' || s.brand_id === 'b_sleep' || isAllDayOffItem(s) || s.brand_id === 'b_sakit' || s.status === 'Sakit' || s.status === 'Dokter / Periksa' || s.status === 'Sakit / Medis') return;
           if (!grouped[s.date]) grouped[s.date] = [];
           grouped[s.date].push(s);
         });
@@ -3542,13 +3613,13 @@ const [pinInputModal, setPinInputModal] = useState(false);
 
       // 🗓️ V16.3-PRO: BAHASA PROFESIONAL & PRIVASI KLIEN + FORMAT TANGGAL NATURAL
       const formatPrettyDate = (dateStr, withWeekday = true) => {
-        if (!dateStr) return '-';
+        if (!dateStr || typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '-';
         const [y, m, d] = dateStr.split('-').map(Number);
-        const dt = new Date(y, m - 1, d);
+        const dt = new Date(Date.UTC(y, m - 1, d));
         if (withWeekday) {
-          return new Intl.DateTimeFormat(t.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(dt);
+          return new Intl.DateTimeFormat(t.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dt);
         }
-        return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(dt);
+        return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(dt);
       };
 
       const formatDurationLabel = (startStr, endStr) => {
@@ -3784,13 +3855,15 @@ const [pinInputModal, setPinInputModal] = useState(false);
         };
 
         const formatShortDate = (dStr) => {
-          const [y, m, d] = dStr.split('-').map(Number);
-          return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short' }).format(new Date(y, m - 1, d));
+          const [y, m, d] = String(dStr || '').split('-').map(Number);
+          if (!y || !m || !d) return '-';
+          return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
         };
 
         const formatShortDateWithYear = (dStr) => {
-          const [y, m, d] = dStr.split('-').map(Number);
-          return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(y, m - 1, d));
+          const [y, m, d] = String(dStr || '').split('-').map(Number);
+          if (!y || !m || !d) return '-';
+          return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
         };
 
         const isOffStatus = (s) => isAllDayOffItem(s);
@@ -3909,10 +3982,17 @@ const [pinInputModal, setPinInputModal] = useState(false);
             endStr = monthEnd;
           } else {
             const wp = getWibParts(nowTime);
-            const curMonthLastDay = new Date(wp.year, wp.month, 0).getDate();
+            const curMonthLastDay = getDaysInMonthUTC(wp.year, wp.month - 1);
             startStr = realTodayStr;
             endStr = `${wp.year}-${String(wp.month).padStart(2, '0')}-${String(curMonthLastDay).padStart(2, '0')}`;
           }
+        } else if (openSlotsDays === 'next_month') {
+          const wp = getWibParts(nowTime);
+          const nxtY = wp.month === 12 ? wp.year + 1 : wp.year;
+          const nxtM = wp.month === 12 ? 1 : wp.month + 1;
+          const nxtLast = getDaysInMonthUTC(nxtY, nxtM - 1);
+          startStr = `${nxtY}-${String(nxtM).padStart(2, '0')}-01`;
+          endStr = `${nxtY}-${String(nxtM).padStart(2, '0')}-${String(nxtLast).padStart(2, '0')}`;
         } else {
           const nDays = Math.max(1, Number(openSlotsDays) || 7);
           startStr = realTodayStr;
@@ -3959,10 +4039,11 @@ const [pinInputModal, setPinInputModal] = useState(false);
         };
 
         const formatIdDayDate = (dStr) => {
-          const [y, m, d] = dStr.split('-').map(Number);
-          const dt = new Date(y, m - 1, d);
-          const hariId = new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(dt);
-          const blnId = new Intl.DateTimeFormat('id-ID', { month: 'long' }).format(dt);
+          const [y, m, d] = String(dStr || '').split('-').map(Number);
+          if (!y || !m || !d) return '-';
+          const dt = new Date(Date.UTC(y, m - 1, d));
+          const hariId = new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'UTC' }).format(dt);
+          const blnId = new Intl.DateTimeFormat('id-ID', { month: 'long', timeZone: 'UTC' }).format(dt);
           return `${hariId}, ${d} ${blnId}`;
         };
 
@@ -3990,14 +4071,14 @@ const [pinInputModal, setPinInputModal] = useState(false);
             startStr = monthFirst < realTodayStr ? realTodayStr : monthFirst;
             endStr = monthLast;
           } else {
-            const curLastDay = new Date(wpNow.year, wpNow.month, 0).getDate();
+            const curLastDay = getDaysInMonthUTC(wpNow.year, wpNow.month - 1);
             startStr = realTodayStr;
             endStr = `${wpNow.year}-${String(wpNow.month).padStart(2, '0')}-${String(curLastDay).padStart(2, '0')}`;
           }
         } else if (moellRangeMode === 'next_month') {
           const nxtY = wpNow.month === 12 ? wpNow.year + 1 : wpNow.year;
           const nxtM = wpNow.month === 12 ? 1 : wpNow.month + 1;
-          const nxtLastDay = new Date(nxtY, nxtM, 0).getDate();
+          const nxtLastDay = getDaysInMonthUTC(nxtY, nxtM - 1);
           startStr = `${nxtY}-${String(nxtM).padStart(2, '0')}-01`;
           endStr = `${nxtY}-${String(nxtM).padStart(2, '0')}-${String(nxtLastDay).padStart(2, '0')}`;
         } else {
@@ -4159,7 +4240,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         }
 
         const headerMonth = startStr.slice(0, 7) === endStr.slice(0, 7)
-          ? new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date(Number(startStr.slice(0, 4)), Number(startStr.slice(5, 7)) - 1, 1)).toUpperCase()
+          ? new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(Number(startStr.slice(0, 4)), Number(startStr.slice(5, 7)) - 1, 1))).toUpperCase()
           : `${formatIdDayDate(startStr)} – ${formatIdDayDate(endStr)}`.toUpperCase();
 
         return (
@@ -4233,9 +4314,9 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const handleExportToGoogleCalendar = (e, item) => {
         e.stopPropagation();
         if (!isAdmin) { setPinInputModal(true); return; }
-        const cleanDate = item.date.replace(/-/g, '');
-        const startClean = item.start_time.replace(':', '') + '00';
-        const endClean = item.end_time.replace(':', '') + '00';
+        const cleanDate = String(item.date || '').replace(/-/g, '');
+        const startClean = String(item.start_time || '00:00').replace(':', '') + '00';
+        const endClean = String(item.end_time || '00:00').replace(':', '') + '00';
         let endDate = cleanDate;
         if (timeToMinutes(item.end_time) <= timeToMinutes(item.start_time)) {
           endDate = addDaysToDateStr(item.date, 1).replace(/-/g, '');
@@ -4682,7 +4763,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         };
 
         const wpNow = getWibParts(nowTime);
-        const curLast = new Date(wpNow.year, wpNow.month, 0).getDate();
+        const curLast = getDaysInMonthUTC(wpNow.year, wpNow.month - 1);
         const endOfThisMonth = `${wpNow.year}-${String(wpNow.month).padStart(2, '0')}-${String(curLast).padStart(2, '0')}`;
         const minHorizon = addDaysToDateStr(realTodayStr, 13);
         const endDateLimit = endOfThisMonth > minHorizon ? endOfThisMonth : minHorizon;
@@ -5117,7 +5198,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
           notify(`🔒 Tidak bisa ACC! Jam ${item.start_time}-${item.end_time} bentrok dengan "${approveHit.title}".`);
           return;
         }
-        const cleanTitle = item.title.replace(/^\[WAITING\]\s*/i, '');
+        const cleanTitle = String(item.title || '').replace(/^\[WAITING\]\s*/i, '');
         const brandNameGuess = (item.custom_brand_name || cleanTitle.split('—')[0] || 'Brand Baru').trim();
         const targetBrandHint = overrideBrandId || (item.brand_locked ? item.brand_id : 'AUTO');
         const resolved = resolveBookingBrandAndColor(cleanTitle, item.collab_type || cleanTitle, targetBrandHint, item.custom_color || null);
@@ -5266,7 +5347,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const handleConfirmReject = async (sendBotMessage = true) => {
         if (!rejectModalItem) return;
         const item = rejectModalItem;
-        const cleanTitle = item.title.replace(/^\[WAITING\]\s*/i, '');
+        const cleanTitle = String(item.title || '').replace(/^\[WAITING\]\s*/i, '');
         const brandNameGuess = (item.custom_brand_name || cleanTitle.split('—')[0] || 'Partner').trim();
         const reasonFinal = rejectReason.trim() || 'Slot waktu tersebut belum dapat diambil saat ini.';
         const resolvedHint = resolveBookingBrandAndColor(item.title, item.collab_type || item.title, item.brand_locked ? item.brand_id : 'AUTO');
@@ -5561,19 +5642,17 @@ const [pinInputModal, setPinInputModal] = useState(false);
 
       const filteredByStatPeriod = useMemo(() => {
         return schedules.filter(s => {
+          if (!s || typeof s.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.date)) return false;
           const [sY, sM, sD] = s.date.split('-').map(Number);
-          const itemDate = new Date(sY, sM - 1, sD);
           if (statPeriod === 'daily') return s.date === customStatDate;
           if (statPeriod === 'weekly') {
+            if (!customStatDate || !/^\d{4}-\d{2}-\d{2}$/.test(customStatDate)) return false;
             const [selY, selM, selD] = customStatDate.split('-').map(Number);
-            const refDate = new Date(selY, selM - 1, selD);
-            const startOfWeek = new Date(refDate);
-            startOfWeek.setDate(refDate.getDate() - refDate.getDay());
-            startOfWeek.setHours(0, 0, 0, 0);
-            const endOfWeek = new Date(startOfWeek);
-            endOfWeek.setDate(startOfWeek.getDate() + 6);
-            endOfWeek.setHours(23, 59, 59, 999);
-            return itemDate >= startOfWeek && itemDate <= endOfWeek;
+            const refDt = new Date(Date.UTC(selY, selM - 1, selD));
+            const dow = refDt.getUTCDay();
+            const startStr = addDaysToDateStr(customStatDate, -dow);
+            const endStr = addDaysToDateStr(startStr, 6);
+            return s.date >= startStr && s.date <= endStr;
           }
           if (statPeriod === 'monthly') return sY === customStatYear && sM === (customStatMonth + 1);
           if (statPeriod === 'yearly') return sY === customStatYear;
@@ -5921,10 +6000,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         }));
       };
 
-const formatMinutesWrap = (mins) => {
-        const mod = ((mins % 1440) + 1440) % 1440;
-        return `${String(Math.floor(mod / 60)).padStart(2, '0')}:${String(mod % 60).padStart(2, '0')}`;
-      };
+
 
       const handleSave = (e) => {
         e.preventDefault();
@@ -6215,7 +6291,7 @@ const formatMinutesWrap = (mins) => {
             style: { width: '100%', padding: '6px 6px' }
           },
             h('option', { value: '' }, 'Tahun'),
-            [2025, 2026, 2027, 2028, 2029, 2030].map(yr =>
+            availableYears.map(yr =>
               h('option', { key: yr, value: String(yr) }, yr)
             )
           )
@@ -6500,14 +6576,14 @@ const formatMinutesWrap = (mins) => {
                 ),
                 isAdmin && h('button', { className: 'btn btn-header', onClick: () => { window.location.href = './index.html'; } }, 'Dashboard'),
                 h('div', { className: 'flex items-center gap-1', style: { flexShrink: 0 } },
-                  h('button', { className: 'btn btn-header', style: { padding: '6px 8px' }, onClick: () => currentMonth === 0 ? (setCurrentMonth(11), setCurrentYear(y => y - 1)) : setCurrentMonth(m => m - 1) }, '◀'),
-                  h('select', { value: currentMonth, onChange: e => setCurrentMonth(Number(e.target.value)) },
-                    Array.from({ length: 12 }).map((_, idx) => h('option', { key: idx, value: idx }, new Intl.DateTimeFormat(t.locale, { month: 'short' }).format(new Date(2026, idx, 1))))
+                  h('button', { className: 'btn btn-header', style: { padding: '6px 8px' }, onClick: () => navigateToYearMonth(currentYear, currentMonth - 1) }, '◀'),
+                  h('select', { value: currentMonth, onChange: e => navigateToYearMonth(currentYear, Number(e.target.value)) },
+                    Array.from({ length: 12 }).map((_, idx) => h('option', { key: idx, value: idx }, new Intl.DateTimeFormat(t.locale, { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, idx, 1)))))
                   ),
-                  h('select', { className: 'font-mono', value: currentYear, onChange: e => setCurrentYear(Number(e.target.value)) },
-                    [2024, 2025, 2026, 2027, 2028, 2029, 2030].map(yr => h('option', { key: yr, value: yr }, yr))
+                  h('select', { className: 'font-mono', value: currentYear, onChange: e => navigateToYearMonth(Number(e.target.value), currentMonth) },
+                    availableYears.map(yr => h('option', { key: yr, value: yr }, yr))
                   ),
-                  h('button', { className: 'btn btn-header', style: { padding: '6px 8px' }, onClick: () => currentMonth === 11 ? (setCurrentMonth(0), setCurrentYear(y => y + 1)) : setCurrentMonth(m => m + 1) }, '▶')
+                  h('button', { className: 'btn btn-header', style: { padding: '6px 8px' }, onClick: () => navigateToYearMonth(currentYear, currentMonth + 1) }, '▶')
                 ),
                 isAdmin
                   ? h('button', {
@@ -7154,8 +7230,8 @@ const formatMinutesWrap = (mins) => {
                         const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                         const isSelected = selectedDate === dateStr;
                         const isToday = dateStr === realTodayStr;
-                        const dtObj = new Date(currentYear, currentMonth, day);
-                        const dayName = new Intl.DateTimeFormat(t.locale, { weekday: 'short' }).format(dtObj);
+                        const dtObj = new Date(Date.UTC(currentYear, currentMonth, day));
+                        const dayName = new Intl.DateTimeFormat(t.locale, { weekday: 'short', timeZone: 'UTC' }).format(dtObj);
                         const dayShifts = schedules.filter(s => s.date === dateStr);
 
                         return h('button', {
@@ -7518,11 +7594,11 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                   h('div', { className: 'flex items-center justify-between flex-wrap gap-2' },
                     h('div', { className: 'flex items-center gap-2 flex-wrap' },
                       h('div', { className: 'flex items-center gap-1', style: { background: '#FFFDF9', padding: '4px', borderRadius: '12px', border: '1.5px solid #D5C8B2', boxShadow: '0 2px 6px rgba(28, 22, 14, 0.06)' } },
-                        h('button', { type: 'button', className: 'btn btn-soft', style: { width: '31px', height: '31px', padding: 0, borderRadius: '9px', fontSize: '12px' }, onClick: () => currentMonth === 0 ? (setCurrentMonth(11), setCurrentYear(y => y - 1)) : setCurrentMonth(m => m - 1) }, '◀'),
+                        h('button', { type: 'button', className: 'btn btn-soft', style: { width: '31px', height: '31px', padding: 0, borderRadius: '9px', fontSize: '12px' }, onClick: () => navigateToYearMonth(currentYear, currentMonth - 1) }, '◀'),
                         h('div', { style: { padding: '0 12px', textAlign: 'center' } },
                           h('div', { className: 'font-display', style: { fontSize: isCompactPhone ? '21px' : '26px', fontWeight: 700, fontStyle: 'italic', color: '#0F172A', letterSpacing: '0em', lineHeight: 1.05 } }, `${monthName} ${currentYear}`)
                         ),
-                        h('button', { type: 'button', className: 'btn btn-soft', style: { width: '31px', height: '31px', padding: 0, borderRadius: '9px', fontSize: '12px' }, onClick: () => currentMonth === 11 ? (setCurrentMonth(0), setCurrentYear(y => y + 1)) : setCurrentMonth(m => m + 1) }, '▶')
+                        h('button', { type: 'button', className: 'btn btn-soft', style: { width: '31px', height: '31px', padding: 0, borderRadius: '9px', fontSize: '12px' }, onClick: () => navigateToYearMonth(currentYear, currentMonth + 1) }, '▶')
                       ),
                       h('button', {
                         type: 'button', className: 'btn btn-live-focus', style: { padding: '7.5px 12px', fontSize: '12px' },
@@ -7723,7 +7799,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                           h('th', { className: 'sticky-hp-date', style: { width: '44px', textAlign: 'left', paddingLeft: '3px', fontSize: '7.5px' } }, t.colDate),
                           h('th', { style: { width: '42px', fontSize: '7.5px' } }, t.colStatus),
                           TIME_SLOTS.map(slot => {
-                            const isCurrentSlot = slot.label === currentActiveSlotLabel;
+                            const isCurrentSlot = currentYear === wibNow.year && currentMonth === wibNow.monthZero && slot.label === currentActiveSlotLabel;
                             return h('th', { key: slot.label, id: `matrix-col-${slot.label}`, className: `font-mono ${isCurrentSlot ? 'active-time-col-header' : ''}` },
                               h('div', null, slot.start),
                               h('div', { style: { opacity: 0.85, borderTop: '1px solid rgba(255,255,255,0.24)', marginTop: '1px', paddingTop: '1px' } }, slot.end)
@@ -7735,8 +7811,8 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                         Array.from({ length: daysInMonth }).map((_, i) => {
                           const day = i + 1;
                           const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                          const dtObj = new Date(currentYear, currentMonth, day);
-                          const dayName = new Intl.DateTimeFormat(t.locale, { weekday: 'short' }).format(dtObj);
+                          const dtObj = new Date(Date.UTC(currentYear, currentMonth, day));
+                          const dayName = new Intl.DateTimeFormat(t.locale, { weekday: 'short', timeZone: 'UTC' }).format(dtObj);
                           const isToday = dateStr === realTodayStr;
                           const density = getDayScheduleDensity(dateStr, true);
                           return h('tr', { key: day, id: `matrix-row-${dateStr}`, className: isToday ? 'row-today-glow' : '' },
@@ -7749,7 +7825,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                             ),
                             h('td', { className: 'col-status-hp' }, h('span', { className: `status-pill-hp ${density.cls}` }, density.text)),
                             TIME_SLOTS.map(slot => {
-                              const isCurrentSlot = slot.label === currentActiveSlotLabel;
+                              const isCurrentSlot = currentYear === wibNow.year && currentMonth === wibNow.monthZero && slot.label === currentActiveSlotLabel;
                               const isIntersection = isToday && isCurrentSlot;
                               const sM = timeToMinutes(slot.start), eM = timeToMinutes(slot.end);
                               const rawSlotItems = getSchedulesCoveringDate(dateStr).filter(s => s.effStartMin < eM && s.effEndMin > sM);
@@ -7804,7 +7880,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                           h('th', { className: 'sticky-col-pc', style: { textAlign: 'left', paddingLeft: '12px' } }, t.colDate),
                           h('th', { className: 'sticky-col-status-pc' }, t.colStatus),
                           TIME_SLOTS.map(slot => {
-                            const isCurrentSlot = slot.label === currentActiveSlotLabel;
+                            const isCurrentSlot = currentYear === wibNow.year && currentMonth === wibNow.monthZero && slot.label === currentActiveSlotLabel;
                             return h('th', { key: slot.label, id: `matrix-col-${slot.label}`, className: `font-mono ${isCurrentSlot ? 'active-time-col-header' : ''}`, style: { position: 'sticky', top: 0 } },
                               h('div', { className: 'flex items-center justify-center gap-1-5' },
                                 isCurrentSlot && h('span', { className: 'radar-dot-wrap', style: { width: '7px', height: '7px' } }, h('span', { className: 'radar-dot-core', style: { width: '6px', height: '6px' } })),
@@ -7818,10 +7894,10 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                         Array.from({ length: daysInMonth }).map((_, i) => {
                           const day = i + 1;
                           const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                          const dtObj = new Date(currentYear, currentMonth, day);
-                          const dayName = new Intl.DateTimeFormat(t.locale, { weekday: isCompactPhone ? 'short' : 'long' }).format(dtObj);
+                          const dtObj = new Date(Date.UTC(currentYear, currentMonth, day));
+                          const dayName = new Intl.DateTimeFormat(t.locale, { weekday: isCompactPhone ? 'short' : 'long', timeZone: 'UTC' }).format(dtObj);
                           const isToday = dateStr === realTodayStr;
-                          const isWeekend = dtObj.getDay() === 0 || dtObj.getDay() === 6;
+                          const isWeekend = dtObj.getUTCDay() === 0 || dtObj.getUTCDay() === 6;
                           const density = getDayScheduleDensity(dateStr, false);
                           return h('tr', { key: day, id: `matrix-row-${dateStr}`, className: isToday ? 'row-today-glow' : '' },
                             h('td', { className: 'sticky-col-pc', onClick: () => { setSelectedDate(dateStr); setActiveTab('agenda'); }, style: { cursor: 'pointer' } },
@@ -7836,7 +7912,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                             ),
                             h('td', { className: 'col-status-pc', style: { verticalAlign: 'middle' } }, h('span', { className: `status-pill-exec ${density.cls}` }, density.text)),
                             TIME_SLOTS.map(slot => {
-                              const isCurrentSlotPC = slot.label === currentActiveSlotLabel;
+                              const isCurrentSlotPC = currentYear === wibNow.year && currentMonth === wibNow.monthZero && slot.label === currentActiveSlotLabel;
                               const isIntersection = isToday && isCurrentSlotPC;
                               const sM = timeToMinutes(slot.start), eM = timeToMinutes(slot.end);
                               const rawSlotItems = getSchedulesCoveringDate(dateStr).filter(s => s.effStartMin < eM && s.effEndMin > sM);
@@ -8185,7 +8261,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                   value: customStatYear,
                   onChange: e => setCustomStatYear(Number(e.target.value))
                 },
-                  [2025, 2026, 2027, 2028, 2029, 2030].map(yr => h('option', { key: yr, value: yr }, yr))
+                  availableYears.map(yr => h('option', { key: yr, value: yr }, yr))
                 )
               )
             ),
@@ -8955,7 +9031,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
             h('div', { className: 'flex items-center justify-between flex-wrap gap-2' },
               h('div', { className: 'flex items-center gap-1 flex-wrap' },
                 [
-                  { id: 'month_end', l: '📅 Sisa Bulan Ini' },
+                  { id: 'month_end', l: `📅 ${monthName.slice(0, 3)} ${currentYear}` },
                   { id: 7, l: '7 Hari' },
                   { id: 14, l: '14 Hari' },
                   { id: 'next_month', l: 'Bulan Depan' }
@@ -9078,7 +9154,8 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
             h('div', { className: 'flex items-center justify-between flex-wrap gap-2' },
               h('div', { className: 'flex items-center gap-1 flex-wrap' },
                 [
-                  { d: 'month_end', l: lang === 'en' ? 'Rest of Month' : 'Sisa Bulan Ini' },
+                  { d: 'month_end', l: `${monthName.slice(0, 3)} ${currentYear}` },
+                  { d: 'next_month', l: lang === 'en' ? 'Next Month' : 'Bulan Depan' },
                   { d: 1, l: lang === 'en' ? 'Today' : 'Hari Ini' },
                   { d: 3, l: lang === 'en' ? '3 Days' : '3 Hari' },
                   { d: 7, l: lang === 'en' ? '7 Days' : '7 Hari' },
@@ -9746,10 +9823,28 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
           const tightDays = bulkPreviewPlan.dayPlans.filter(p => p.tightBreak);
           const otwAdjustedDays = bulkPreviewPlan.dayPlans.filter(p => p.otwNotes && p.otwNotes.length > 0);
 
+          const bulkFirstDayOffset = getFirstDayOffsetUTC(bulkYear, bulkMonth);
+          const stepBulkMonth = (delta) => {
+            let m = bulkMonth + delta;
+            let y = bulkYear;
+            while (m < 0) { m += 12; y -= 1; }
+            while (m > 11) { m -= 12; y += 1; }
+            setBulkYear(y);
+            setBulkMonth(m);
+            setBulkDayOverrides({});
+          };
+          const jumpBulkNextMonth = () => {
+            const wp = getWibParts();
+            const ny = wp.month === 12 ? wp.year + 1 : wp.year;
+            const nm = wp.month === 12 ? 0 : wp.month;
+            setBulkYear(ny);
+            setBulkMonth(nm);
+            setBulkDayOverrides({});
+          };
           const conflictModes = [
-            { id: 'skip', icon: '🛡️', label: 'Skip Conflicts', desc: 'Keep existing' },
-            { id: 'override_soft', icon: '✨', label: 'Replace Personal', desc: 'Keep Brand & DP' },
-            { id: 'force', icon: '⚡', label: 'Replace All', desc: 'Mom Uung priority' }
+            { id: 'skip', icon: '🛡️', label: 'Lewati Bentrok', desc: 'Pertahankan jadwal lama' },
+            { id: 'override_soft', icon: '✨', label: 'Timpa Pribadi', desc: 'Jaga Brand & DP' },
+            { id: 'force', icon: '⚡', label: 'Timpa Semua', desc: 'Prioritas Mom Uung' }
           ];
 
           return h('div', {
@@ -9759,7 +9854,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
             h('div', { className: 'modal-box', style: { maxWidth: '680px', display: 'flex', flexDirection: 'column', gap: '11px' } },
               // HEADER
               h('div', { className: 'flex items-center justify-between gap-2', style: { borderBottom: '1.5px solid #E2E8F0', paddingBottom: '9px' } },
-                h('h3', { style: { fontSize: '16.5px', fontWeight: 900, color: '#1E293B' } }, 'Bulk Input'),
+                h('h3', { style: { fontSize: '16.5px', fontWeight: 900, color: '#0F172A' } }, '⚡ Input 1 Bulan Cepat — Mom Uung'),
                 h('div', { className: 'flex items-center gap-1-5' },
                   bulkUndoSnapshot && h('button', {
                     type: 'button',
@@ -9771,29 +9866,41 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                 )
               ),
 
-              // BULAN, TAHUN & TOMBOL MUAT JADWAL EXISTING
-              h('div', { style: { display: 'grid', gridTemplateColumns: displayMode === 'mobile' ? '1fr 0.8fr' : '1.1fr 0.7fr auto', gap: '7px', alignItems: 'center' } },
-                h('select', {
-                  value: bulkMonth,
-                  onChange: e => { setBulkMonth(Number(e.target.value)); setBulkDayOverrides({}); }
-                },
-                  Array.from({ length: 12 }).map((_, idx) =>
-                    h('option', { key: idx, value: idx }, new Intl.DateTimeFormat('id-ID', { month: 'long' }).format(new Date(2026, idx, 1)))
-                  )
+              // BULAN, TAHUN, NAVIGASI CEPAT & TOMBOL MUAT JADWAL EXISTING
+              h('div', { style: { display: 'flex', flexDirection: 'column', gap: '7px' } },
+                h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr 0.75fr auto', gap: '6px', alignItems: 'center' } },
+                  h('button', { type: 'button', className: 'btn btn-soft', style: { padding: '8px 10px' }, title: 'Bulan Sebelumnya', onClick: () => stepBulkMonth(-1) }, '◀'),
+                  h('select', {
+                    value: bulkMonth,
+                    onChange: e => { setBulkMonth(Number(e.target.value)); setBulkDayOverrides({}); }
+                  },
+                    Array.from({ length: 12 }).map((_, idx) =>
+                      h('option', { key: idx, value: idx }, new Intl.DateTimeFormat('id-ID', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, idx, 1))))
+                    )
+                  ),
+                  h('select', {
+                    className: 'font-mono',
+                    value: bulkYear,
+                    onChange: e => { setBulkYear(Number(e.target.value)); setBulkDayOverrides({}); }
+                  },
+                    availableYears.map(yr => h('option', { key: yr, value: yr }, yr))
+                  ),
+                  h('button', { type: 'button', className: 'btn btn-soft', style: { padding: '8px 10px' }, title: 'Bulan Berikutnya', onClick: () => stepBulkMonth(1) }, '▶')
                 ),
-                h('select', {
-                  className: 'font-mono',
-                  value: bulkYear,
-                  onChange: e => { setBulkYear(Number(e.target.value)); setBulkDayOverrides({}); }
-                },
-                  [2025, 2026, 2027, 2028, 2029, 2030].map(yr => h('option', { key: yr, value: yr }, yr))
-                ),
-                h('button', {
-                  type: 'button',
-                  className: 'btn btn-soft',
-                  style: { gridColumn: displayMode === 'mobile' ? '1 / -1' : 'auto', padding: '8.5px 12px', fontSize: '12px', background: '#EFF6FF', color: '#1D4ED8', borderColor: '#93C5FD' },
-                  onClick: () => handleLoadExistingMonthToBulk(bulkYear, bulkMonth, false)
-                }, '📥 Muat Jadwal Bulan Ini')
+                h('div', { className: 'flex items-center justify-between flex-wrap gap-1-5' },
+                  h('button', {
+                    type: 'button',
+                    className: 'btn btn-gold',
+                    style: { padding: '6.5px 11px', fontSize: '11.5px' },
+                    onClick: jumpBulkNextMonth
+                  }, '⏭ Pilih Bulan Depan'),
+                  h('button', {
+                    type: 'button',
+                    className: 'btn btn-soft',
+                    style: { padding: '6.5px 12px', fontSize: '11.5px', background: '#EFF6FF', color: '#1D4ED8', borderColor: '#93C5FD' },
+                    onClick: () => handleLoadExistingMonthToBulk(bulkYear, bulkMonth, false)
+                  }, '📥 Muat Jadwal Tersimpan')
+                )
               ),
 
               // TEXTAREA INPUT EXCEL / KODE
@@ -9819,8 +9926,8 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                 h('div', { className: 'flex flex-wrap items-center gap-2' },
                   h('span', { style: { color: '#2B4F45' } }, `✅ Masuk: ${sum.totalShiftApplied} Shift`),
                   (sum.skippedHard + sum.skippedSoft) > 0 && h('span', { style: { color: '#7C3B46', background: '#F2E2E5', padding: '1px 7px', borderRadius: '999px' } }, `🔴 Dilewati: ${sum.skippedHard + sum.skippedSoft}`),
-                  (sum.overriddenHard + sum.overriddenSoft) > 0 && h('span', { style: { color: '#2C4359', background: '#F2EBDB', padding: '1px 7px', borderRadius: '999px' } }, `Replace: ${sum.overriddenHard + sum.overriddenSoft}`),
-                  sum.tightCount > 0 && h('span', { style: { color: '#3E4D60' } }, `Tight: ${sum.tightCount}`),
+                  (sum.overriddenHard + sum.overriddenSoft) > 0 && h('span', { style: { color: '#2C4359', background: '#F2EBDB', padding: '1px 7px', borderRadius: '999px' } }, `⚡ Timpa: ${sum.overriddenHard + sum.overriddenSoft}`),
+                  sum.tightCount > 0 && h('span', { style: { color: '#3E4D60' } }, `🟡 Mepet: ${sum.tightCount}`),
                   sum.pastLockedCount > 0 && h('span', { style: { color: '#64748B' } }, `🔒 Lewat: ${sum.pastLockedCount}`)
                 ),
                 h('span', { className: 'font-mono', style: { color: '#0F172A', fontSize: '11px' } },
@@ -9864,12 +9971,16 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                   h('div', { className: 'flex items-center gap-2 flex-wrap', style: { fontSize: '10.5px', fontWeight: 800, color: '#475569' } },
                     h('span', null, '🟢 Aman'),
                     h('span', null, '🔴 Bentrok'),
-                    h('span', null, 'Replace/Travel'),
-                    h('span', null, 'Tight'),
+                    h('span', null, '⚡ Timpa/OTW'),
+                    h('span', null, '🟡 Mepet'),
                     h('span', null, '🔒 Lewat')
                   )
                 ),
+                h('div', { className: 'cal-weekday-strip', style: { marginBottom: '5px', gap: '4px' } },
+                  t.weekdaysShort.map(wd => h('div', { key: wd, className: 'cal-weekday-header', style: { fontSize: '10px' } }, wd))
+                ),
                 h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' } },
+                  Array.from({ length: bulkFirstDayOffset }).map((_, emptyI) => h('div', { key: 'bempty_' + emptyI })),
                   bulkPreviewPlan.dayPlans.map((plan, idx) => {
                     const code = plan.code || '';
                     const p = plan.preset;
@@ -10401,13 +10512,13 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
     class AppErrorBoundary extends React.Component {
       constructor(props) {
         super(props);
-        this.state = { hasError: false };
+        this.state = { hasError: false, errMsg: '' };
       }
-      static getDerivedStateFromError() {
-        return { hasError: true };
+      static getDerivedStateFromError(err) {
+        return { hasError: true, errMsg: err && err.message ? String(err.message) : '' };
       }
       componentDidCatch(err) {
-        console.error('[V19 WorkApp ErrorBoundary]', err);
+        console.error('[V27 WorkApp ErrorBoundary]', err);
       }
       render() {
         if (this.state.hasError) {
@@ -10419,22 +10530,41 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
           },
             React.createElement('div', {
               style: {
-                maxWidth: '420px', width: '100%', background: '#FFFFFF', border: '1px solid #CBD5E1',
+                maxWidth: '440px', width: '100%', background: '#FFFDF9', border: '1.5px solid #D5C8B2',
                 borderRadius: '20px', padding: '28px 24px', textAlign: 'center',
-                boxShadow: '0 20px 44px rgba(17, 21, 30, 0.08)'
+                boxShadow: '0 20px 44px rgba(17, 21, 30, 0.10)'
               }
             },
-              React.createElement('div', { style: { fontSize: '26px', marginBottom: '10px', color: '#4A6674' } }, '✦'),
+              React.createElement('div', { style: { fontSize: '26px', marginBottom: '10px', color: '#D97706' } }, '✦'),
               React.createElement('h2', { style: { fontSize: '18px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' } }, 'Halaman Perlu Dimuat Ulang'),
-              React.createElement('p', { style: { fontSize: '13px', color: '#475569', lineHeight: 1.55, marginBottom: '18px' } }, 'Terjadi gangguan sementara saat merender jadwal. Klik tombol di bawah untuk menyegarkan tampilan.'),
-              React.createElement('button', {
-                type: 'button',
-                onClick: () => window.location.reload(),
+              React.createElement('p', { style: { fontSize: '13px', color: '#475569', lineHeight: 1.55, marginBottom: '14px' } }, 'Terjadi gangguan sementara saat merender jadwal. Klik tombol di bawah untuk menyegarkan tampilan.'),
+              this.state.errMsg && React.createElement('div', {
                 style: {
-                  padding: '10px 20px', borderRadius: '11px', background: '#0F172A', color: '#FEF3C7',
-                  border: '1.5px solid #F59E0B', fontWeight: 700, fontSize: '13px', cursor: 'pointer'
+                  fontSize: '11px', color: '#991B1B', background: '#FEF2F2', border: '1px solid #FECACA',
+                  borderRadius: '9px', padding: '7px 10px', marginBottom: '14px', wordBreak: 'break-word', fontFamily: 'monospace'
                 }
-              }, 'Muat Ulang Halaman')
+              }, this.state.errMsg),
+              React.createElement('div', { style: { display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' } },
+                React.createElement('button', {
+                  type: 'button',
+                  onClick: () => window.location.reload(),
+                  style: {
+                    padding: '10px 18px', borderRadius: '11px', background: '#0F172A', color: '#FEF3C7',
+                    border: '1.5px solid #F59E0B', fontWeight: 700, fontSize: '13px', cursor: 'pointer'
+                  }
+                }, 'Muat Ulang Halaman'),
+                React.createElement('button', {
+                  type: 'button',
+                  onClick: () => {
+                    try { localStorage.removeItem('alisya_schedules_cache'); } catch (e) {}
+                    window.location.reload();
+                  },
+                  style: {
+                    padding: '10px 14px', borderRadius: '11px', background: '#FAF6EE', color: '#334155',
+                    border: '1.5px solid #D2C7B4', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer'
+                  }
+                }, 'Reset Cache')
+              )
             )
           );
         }
