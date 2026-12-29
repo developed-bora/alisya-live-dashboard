@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=6.0, user-scalable=yes, viewport-fit=cover">
   <title>Zy Schedule — Official Work Schedule &amp; Live Availability</title>
   <meta name="theme-color" content="#0B1324">
-  <meta name="ui-build" content="v27.1-multiyear-pro" data-ui-build="v27.1-multiyear-pro">
+  <meta name="ui-build" content="v27.2-mobile-labels" data-ui-build="v27.2-mobile-labels">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -515,7 +515,27 @@
       line-height: 1.2; letter-spacing: -0.01em; white-space: nowrap;
     }
     .matrix-table-hp thead th.sticky-hp-date { background: #0B1324; color: #FDE68A; border-right: 1px solid #334566; }
-    .matrix-table-hp td { border-right: 1px solid #E5DDD0; border-bottom: 1px solid #E5DDD0; height: 32px; padding: 2px; vertical-align: middle; background: #FFFDF9; position: relative; }
+    .matrix-table-hp td { border-right: 1px solid #E5DDD0; border-bottom: 1px solid #E5DDD0; height: 34px; padding: 1.5px 1px; vertical-align: middle; background: #FFFDF9; position: relative; }
+    .hp-cell-pill {
+      width: 100%; flex: 1; min-height: 24px; border-radius: 4.5px;
+      display: flex; align-items: center; justify-content: center;
+      font-family: "DM Sans", "Plus Jakarta Sans", sans-serif;
+      font-variant-numeric: tabular-nums;
+      font-weight: 900; line-height: 1; text-align: center;
+      white-space: nowrap; overflow: hidden; user-select: none;
+      letter-spacing: -0.02em;
+      transition: opacity 0.18s ease;
+    }
+    .hp-cell-pill.is-len-2 { font-size: clamp(7.6px, 2.35vw, 9.6px); }
+    .hp-cell-pill.is-len-3 { font-size: clamp(5.8px, 1.68vw, 7.2px); font-weight: 800; letter-spacing: -0.04em; }
+    .hp-cell-pill.is-stacked { min-height: 12px; font-size: clamp(5.4px, 1.55vw, 6.8px); }
+    .hp-legend-code-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 24px; height: 17px; padding: 0 4.5px; border-radius: 5px;
+      font-family: "DM Sans", "Plus Jakarta Sans", sans-serif;
+      font-size: 9px; font-weight: 900; line-height: 1; letter-spacing: -0.01em;
+      flex-shrink: 0; white-space: nowrap;
+    }
     .matrix-table-hp tr:nth-child(even) td { background: #FAF6EE; }
     .matrix-table-hp td.col-date-hp { background: #F7F2E8 !important; border-right: 1.5px solid #D0C4B0 !important; padding: 2px 3px; white-space: nowrap; overflow: hidden; }
     .matrix-table-hp td.col-status-hp { background: #FFFDF9 !important; border-right: 1.5px solid #D0C4B0 !important; padding: 1.5px 2px; text-align: center; overflow: hidden; }
@@ -921,7 +941,7 @@
       .matrix-shell { border-radius: 16px; }
       .matrix-toolbar-band { padding: 11px 10px !important; gap: 9px !important; }
       .matrix-table-hp thead th { padding: 6px 1px; font-size: clamp(6.8px, 1.88vw, 8.8px); }
-      .matrix-table-hp td { height: 34px; padding: 2px; }
+      .matrix-table-hp td { height: 34px; padding: 1.5px 1px; }
       .session-card-item { padding: 12px 12px 12px 16px; border-radius: 14px; }
       .cart-float-bar {
         left: 10px; right: 10px;
@@ -1187,7 +1207,7 @@
         completed: "Selesai", scheduledSessions: "Sesi", productiveActs: "Kerja",
         colDate: "TANGGAL", colStatus: "STATUS", colDateTime: "TANGGAL \\ JAM", colDayStatus: "STATUS",
         statusFree: "KOSONG", statusLow: "TERSEDIA", statusMed: "TERBATAS", statusFull: "PENUH", statusFullPC: "PENUH", statusOff: "LIBUR", statusPast: "LEWAT", statusDone: "SELESAI",
-        statusLowShort: "ADA", statusMedShort: "TERBATAS", statusFreeShort: "KOSONG",
+        statusLowShort: "ADA", statusMedShort: "PADAT", statusFreeShort: "KOSONG",
         allRegistered: "Semua Jadwal", searchPlaceholder: "Cari...", allCategories: "Semua Kategori", allStatuses: "Semua Jenis",
         badgeFinished: "SELESAI", badgeUpcoming: "TERJADWAL", badgePending: "MENUNGGU", editBtn: "Ubah", deleteBtn: "Hapus",
         shortBreakWarning: "Jeda < 5 jam antar sesi.",
@@ -1599,6 +1619,80 @@ const [pinInputModal, setPinInputModal] = useState(false);
         if (tLow.includes('shift 3') || s.start_time === '18:00') return '3';
         if (tLow.includes('shift 4') || s.start_time === '00:00') return '4';
         return '';
+      };
+
+      const makeBrandInitials = (rawName) => {
+        const clean = String(rawName || '').replace(/[^a-zA-Z0-9\s]/g, ' ').trim();
+        if (!clean) return 'LV';
+        const words = clean.split(/\s+/).filter(Boolean);
+        if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+        return clean.slice(0, 2).toUpperCase();
+      };
+
+      const getMobileMatrixCellCode = (item) => {
+        if (!item) return '';
+        const st = String(item.status || '');
+        const tLow = String(item.title || '').toLowerCase();
+        if (item.is_travel_block || st === 'Perjalanan' || tLow.includes('perjalanan')) return 'OTW';
+        if (st === 'PENDING') return 'PND';
+        if (st === 'OFF' || item.brand_id === 'b_pribadi') return 'OFF';
+        if (st === 'Tidur' || item.brand_id === 'b_sleep' || tLow.includes('tidur') || tLow.includes('bobo')) return lang === 'en' ? 'RST' : 'TDR';
+        if (st === 'Dokter / Periksa' || st === 'Sakit' || st === 'SAKIT' || st === 'Sakit / Medis' || item.brand_id === 'b_sakit') {
+          if (!isAdmin) return 'NA';
+          return st === 'Dokter / Periksa' ? 'DR' : 'SKT';
+        }
+        if (st === 'Agenda Keluar' || st === 'Me Time' || item.brand_id === 'b_lainlain') {
+          return isAdmin ? 'PRB' : 'NA';
+        }
+        if (st === 'Meeting') return 'MT';
+        if (st === 'Event') return 'EV';
+        if (st === 'Konten' || item.brand_id === 'b_konten') return 'KTN';
+        if (item.brand_id === 'b_momuung' || tLow.includes('mom uung') || tLow.includes('muu shift')) {
+          const sh = detectMomUungCodeFromItem(item);
+          if (['1', '2', '3', '4'].includes(sh)) return `S${sh}`;
+          return 'MU';
+        }
+        if (item.brand_id === 'b_moell' || tLow.includes('moel')) return 'ML';
+        if (item.brand_id === 'b_aquapress' || tLow.includes('aqua')) return 'AQ';
+        const brObj = brands.find(b => b && b.id === item.brand_id && !ACTIVITY_COLOR_IDS.includes(b.id) && b.id !== 'b_booking_wa');
+        if (brObj && brObj.name) return makeBrandInitials(brObj.name);
+        if (isAdmin && item.custom_brand_name) return makeBrandInitials(item.custom_brand_name);
+        return st === 'LIVE' ? 'LV' : 'JDW';
+      };
+
+      const getLegendShortCode = (legendItem) => {
+        if (!legendItem) return '';
+        const id = String(legendItem.id || '');
+        if (legendItem.isTravel || id === 'travel_otw') return 'OTW';
+        if (legendItem.isPending || id === 'pending_wa') return 'PND';
+        if (id === 'b_momuung') return 'S1-4';
+        if (id === 'b_moell') return 'ML';
+        if (id === 'b_aquapress') return 'AQ';
+        if (id === 'b_konten') return 'KTN';
+        if (id === 'b_pribadi') return 'OFF';
+        if (id === 'b_sleep') return lang === 'en' ? 'RST' : 'TDR';
+        if (id === 'b_sakit') return isAdmin ? 'SKT' : 'NA';
+        if (id === 'b_lainlain') return isAdmin ? 'PRB' : 'NA';
+        if (id === 'b_meeting_color') return 'MT';
+        if (id === 'b_event_color') return 'EV';
+        if (id === 'b_booking_wa') return 'LV';
+        return makeBrandInitials(String(legendItem.label || '').replace(/^[^\w]+/, ''));
+      };
+
+      const getCompactMobileLegendLabel = (legendItem) => {
+        if (!legendItem) return '';
+        const id = String(legendItem.id || '');
+        if (id === 'b_momuung') return 'Mom Uung';
+        if (id === 'b_pribadi') return lang === 'en' ? 'Day Off' : 'Libur';
+        if (id === 'b_konten') return lang === 'en' ? 'Content' : 'Konten';
+        if (id === 'b_sleep') return lang === 'en' ? 'Rest' : 'Istirahat';
+        if (id === 'b_sakit') return lang === 'en' ? 'Medical' : 'Dokter/Sakit';
+        if (id === 'b_lainlain') return lang === 'en' ? 'Personal' : 'Pribadi';
+        if (id === 'b_booking_wa') return 'Partner';
+        if (id === 'b_meeting_color') return 'Meeting';
+        if (id === 'b_event_color') return 'Event';
+        if (legendItem.isTravel || id === 'travel_otw') return lang === 'en' ? 'Travel' : 'Perjalanan';
+        return String(legendItem.label || '').replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/u, '').trim() || legendItem.label;
       };
 
       const handleLoadExistingMonthToBulk = (yr = bulkYear, mo = bulkMonth, silent = false) => {
@@ -7731,7 +7825,7 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                                 background: isFiltered ? '#0F172A' : '#FFFDF9',
                                 border: `1.5px solid ${isFiltered ? '#F59E0B' : '#E2D8C5'}`,
                                 borderRadius: '999px',
-                                padding: isCompactPhone ? '5.5px 10px' : '5.5px 12px',
+                                padding: isCompactPhone ? '5px 7.5px' : '5.5px 12px',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
@@ -7744,28 +7838,38 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                                 transition: 'all 0.18s ease'
                               }
                             },
-                              h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 } },
+                              h('div', { style: { display: 'flex', alignItems: 'center', gap: isCompactPhone ? '5px' : '7px', minWidth: 0 } },
+                                isCompactPhone
+                                  ? h('span', {
+                                      className: 'hp-legend-code-badge',
+                                      style: {
+                                        background: item.color,
+                                        color: getContrastColor(item.color),
+                                        border: isFiltered ? '1px solid rgba(255,255,255,0.75)' : '1px solid rgba(15,23,42,0.18)',
+                                        borderLeft: item.hasBrandStripHint ? '3.5px solid #0F172A' : (isFiltered ? '1px solid rgba(255,255,255,0.75)' : '1px solid rgba(15,23,42,0.18)')
+                                      }
+                                    }, getLegendShortCode(item))
+                                  : h('span', {
+                                      style: {
+                                        width: item.hasBrandStripHint ? '15px' : '11px',
+                                        height: '11px',
+                                        borderRadius: item.hasBrandStripHint ? '4px' : '999px',
+                                        background: item.color,
+                                        border: isFiltered ? '1px solid rgba(255,255,255,0.7)' : '1px solid rgba(15,23,42,0.20)',
+                                        borderLeft: item.hasBrandStripHint ? '4px solid #0F172A' : (isFiltered ? '1px solid rgba(255,255,255,0.7)' : '1px solid rgba(15,23,42,0.20)'),
+                                        flexShrink: 0
+                                      }
+                                    }),
                                 h('span', {
                                   style: {
-                                    width: item.hasBrandStripHint ? '15px' : '11px',
-                                    height: '11px',
-                                    borderRadius: item.hasBrandStripHint ? '4px' : '999px',
-                                    background: item.color,
-                                    border: isFiltered ? '1px solid rgba(255,255,255,0.7)' : '1px solid rgba(15,23,42,0.20)',
-                                    borderLeft: item.hasBrandStripHint ? '4px solid #0F172A' : (isFiltered ? '1px solid rgba(255,255,255,0.7)' : '1px solid rgba(15,23,42,0.20)'),
-                                    flexShrink: 0
-                                  }
-                                }),
-                                h('span', {
-                                  style: {
-                                    fontSize: displayMode === 'mobile' ? '11.5px' : '12.5px',
+                                    fontSize: displayMode === 'mobile' ? '11px' : '12.5px',
                                     fontWeight: isThisActive || isFiltered ? 900 : 800,
                                     color: isFiltered ? '#FFFFFF' : '#0F172A',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap'
                                   }
-                                }, item.label)
+                                }, isCompactPhone ? getCompactMobileLegendLabel(item) : item.label)
                               ),
                               h('div', { className: 'flex items-center gap-1', style: { flexShrink: 0 } },
                                 isThisActive
@@ -7854,10 +7958,20 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                                       matrixLegendFilter.startsWith('custom_') ? (!isOtwIt && ('custom_' + customNormIt) === matrixLegendFilter) :
                                       (!isOtwIt && item.brand_id === matrixLegendFilter)
                                     );
+                                    const cellCode = getMobileMatrixCellCode(item);
+                                    const cellTxtColor = getContrastColor(vis.fill);
+                                    const sizeCls = slotItems.length > 1 ? 'is-stacked' : (cellCode.length <= 2 ? 'is-len-2' : 'is-len-3');
                                     return h('div', {
                                       key: item.id,
-                                      style: { width: '100%', flex: 1, minHeight: slotItems.length > 1 ? '8px' : '19px', borderRadius: '4px', background: vis.fill, border: matrixLegendFilter && matchFilter ? '1.5px solid #0F172A' : '1px solid rgba(15,23,42,0.14)', borderLeft: vis.strip ? `4px solid ${vis.strip}` : (matrixLegendFilter && matchFilter ? '1.5px solid #0F172A' : '1px solid rgba(15,23,42,0.14)'), opacity: matchFilter ? 1 : 0.16, transition: 'opacity 0.18s ease' }
-                                    });
+                                      className: `hp-cell-pill ${sizeCls}`,
+                                      style: {
+                                        background: vis.fill,
+                                        color: cellTxtColor,
+                                        border: matrixLegendFilter && matchFilter ? '1.5px solid #0F172A' : '1px solid rgba(15,23,42,0.16)',
+                                        borderLeft: vis.strip ? `3.5px solid ${vis.strip}` : (matrixLegendFilter && matchFilter ? '1.5px solid #0F172A' : '1px solid rgba(15,23,42,0.16)'),
+                                        opacity: matchFilter ? 1 : 0.16
+                                      }
+                                    }, cellCode);
                                   }),
                                   hasOtwBadge && h('span', { style: { position: 'absolute', right: '1px', bottom: '1px', width: '5.5px', height: '5.5px', borderRadius: '999px', background: travelColor, border: '1px solid #F4F5F7' } })
                                 )
