@@ -1,13 +1,11 @@
-// Service Worker untuk Alisya Schedule Dashboard (Notifikasi & Fast Cache)
-const CACHE_NAME = 'alisya-schedule-v2';
+// Service Worker v29.0 — Zy Schedule, Portofolio & Lemurian Sanctuary (Network-First + Safe Offline Fallback)
+const CACHE_NAME = 'zy-ecosystem-v29';
 const ASSETS_TO_CACHE = [
   './',
+  './work.html',
+  './portofolio.html',
   './index.html',
-  './cute.html',
-  'https://cdn.tailwindcss.com',
-  'https://unpkg.com/react@18/umd/react.production.min.js',
-  'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
-  'https://unpkg.com/@babel/standalone/babel.min.js'
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
@@ -31,32 +29,34 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = req.url || '';
+  if (!url.startsWith(self.location.origin)) return;
+
+  // Network-First: selalu ambil versi terbaru dari GitHub Pages saat online, jatuh ke cache hanya jika offline
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const fetchPromise = fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return networkResponse;
-        })
-        .catch(() => cached);
-      return cached || fetchPromise;
-    })
+    fetch(req)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(req))
   );
 });
 
-// Handler saat notifikasi HP diklik agar langsung membuka web
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl = (event.notification && event.notification.data && event.notification.data.url) || './work.html';
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) return client.focus();
       }
-      if (clients.openWindow) return clients.openWindow('./index.html');
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     })
   );
 });
