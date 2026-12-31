@@ -1,0 +1,25 @@
+{
+  "name": "Zy Schedule — Live & Content Planner",
+  "short_name": "Zy Schedule",
+  "description": "Jadwal kerja real-time, Content Planner, dan Rate Card @chocoovora",
+  "start_url": "./work.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1324",
+  "theme_color": "#0B1324",
+  "icons": [
+    {
+      "src": "./img/lisy-profile.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "./img/lisy-profile.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
