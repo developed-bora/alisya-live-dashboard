@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=6.0, user-scalable=yes, viewport-fit=cover">
   <title>Zy Schedule — Official Work Schedule &amp; Live Availability</title>
   <meta name="theme-color" content="#0B1324">
-  <meta name="ui-build" content="v29.2-moell-3to4h" data-ui-build="v29.2-moell-3to4h">
+  <meta name="ui-build" content="v29.4-moell-clean" data-ui-build="v29.4-moell-clean">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./img/lisy-profile.jpg">
   <meta name="mobile-web-app-capable" content="yes">
@@ -2543,16 +2543,44 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const [openSlotsDays, setOpenSlotsDays] = useState('month_end');
       const [openSlotsDaytimeOnly, setOpenSlotsDaytimeOnly] = useState(false);
       const [openSlotsRestBuffer, setOpenSlotsRestBuffer] = useState(true);
+      const loadSavedMoellPrefs = () => {
+        try {
+          const raw = localStorage.getItem('alisya_moell_prefs_v1');
+          return raw ? JSON.parse(raw) : {};
+        } catch (e) { return {}; }
+      };
+      const initMoellPrefs = useMemo(() => loadSavedMoellPrefs(), []);
       const [moellModalOpen, setMoellModalOpen] = useState(false);
       const [moellRangeMode, setMoellRangeMode] = useState('month_end'); // 'month_end' | 'next_month' | 7 | 14
-      const [moellStartHour, setMoellStartHour] = useState(9);   // Prioritas Moell: 09:00 WIB
-      const [moellEndHour, setMoellEndHour] = useState(23);      // Prioritas Moell: 23:00 WIB
-      const [moellRestBufMin, setMoellRestBufMin] = useState('60'); // Input manual jeda sebelum & sesudah (menit)
-      const [moellMinRest24h, setMoellMinRest24h] = useState('6');  // Input manual batas istirahat minimal per 24 jam (jam)
-      const [moellSlotMode, setMoellSlotMode] = useState('range_3'); // 'range_3' | 'smart_3_4' | 'chunk_3' | 'chunk_4' | 'chunk_2'
-      const [moellSkipPastToday, setMoellSkipPastToday] = useState(true);
-      const [moellRoundWholeHour, setMoellRoundWholeHour] = useState(true);
+      const [moellStartHour, setMoellStartHour] = useState(() => Number(initMoellPrefs.startHour) || 9);   // Prioritas Moell: 09:00 WIB
+      const [moellEndHour, setMoellEndHour] = useState(() => Number(initMoellPrefs.endHour) || 23);        // Prioritas Moell: 23:00 WIB
+      const [moellRestBufMin, setMoellRestBufMin] = useState(() => initMoellPrefs.restBufMin !== undefined ? String(initMoellPrefs.restBufMin) : '60');
+      const [moellMinRest24h, setMoellMinRest24h] = useState(() => initMoellPrefs.minRest24h !== undefined ? String(initMoellPrefs.minRest24h) : '6');
+      const [moellSlotMode, setMoellSlotMode] = useState(() => initMoellPrefs.slotMode || 'range_3'); // 'range_3' | 'smart_3_4' | 'chunk_3' | 'chunk_4' | 'chunk_2'
+      const [moellSkipPastToday, setMoellSkipPastToday] = useState(() => initMoellPrefs.skipPastToday !== undefined ? Boolean(initMoellPrefs.skipPastToday) : true);
+      const [moellRoundWholeHour, setMoellRoundWholeHour] = useState(() => initMoellPrefs.roundWholeHour !== undefined ? Boolean(initMoellPrefs.roundWholeHour) : true);
+      const [moellHideFullOff, setMoellHideFullOff] = useState(() => Boolean(initMoellPrefs.hideFullOff));
+      const [moellIgnoreKonten, setMoellIgnoreKonten] = useState(() => Boolean(initMoellPrefs.ignoreKonten));
       const [moellCustomDraft, setMoellCustomDraft] = useState(null);
+      useEffect(() => {
+        try {
+          localStorage.setItem('alisya_moell_prefs_v1', JSON.stringify({
+            startHour: moellStartHour,
+            endHour: moellEndHour,
+            restBufMin: moellRestBufMin,
+            minRest24h: moellMinRest24h,
+            slotMode: moellSlotMode,
+            skipPastToday: moellSkipPastToday,
+            roundWholeHour: moellRoundWholeHour,
+            hideFullOff: moellHideFullOff,
+            ignoreKonten: moellIgnoreKonten
+          }));
+        } catch (e) {}
+      }, [
+        moellStartHour, moellEndHour, moellRestBufMin, moellMinRest24h,
+        moellSlotMode, moellSkipPastToday, moellRoundWholeHour,
+        moellHideFullOff, moellIgnoreKonten
+      ]);
       const [showGuideBanner, setShowGuideBanner] = useState(true);
       const [bookingData, setBookingData] = useState({
         date: realTodayStr,
@@ -4386,8 +4414,11 @@ const [pinInputModal, setPinInputModal] = useState(false);
         window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
       };
 
-      // ✨ V29.2: GENERATOR JADWAL KHUSUS MOELL (PRIORITAS 09:00-23:00, DURASI 3-4 JAM, JEDA & ISTIRAHAT MANUAL, JAM BULAT :00)
-      const generatedMoellText = useMemo(() => {
+      // ✨ V29.3: GENERATOR JADWAL KHUSUS MOELL PRO
+      // - Keterangan atas KHUSUS Shift Mom Uung + jam shiftnya (mis. Shift 3 Mom Uung (18:00–00:00))
+      // - Konten & jadwal non-Mom Uung TIDAK PERNAH ditampilkan keterangannya
+      // - Prioritas default 09:00–23:00 WIB, durasi live 3–4 jam, jam bulat :00, jeda & istirahat manual
+      const generatedMoellBundle = useMemo(() => {
         const winStart = Math.max(360, Math.min(1080, (Number(moellStartHour) || 9) * 60));
         const winEnd = Math.max(winStart + 180, Math.min(1440, (Number(moellEndHour) || 23) * 60));
         const parsedBuf = parseFloat(String(moellRestBufMin ?? '').replace(',', '.'));
@@ -4401,6 +4432,11 @@ const [pinInputModal, setPinInputModal] = useState(false);
           const clamped = Math.max(0, Math.min(1440, Math.round(m)));
           if (clamped === 1440) return '24:00';
           return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+        };
+
+        const formatShiftClock = (tStr) => {
+          const clean = String(tStr || '').trim();
+          return clean === '23:59' ? '00:00' : clean;
         };
 
         const formatIdDayDate = (dStr) => {
@@ -4418,13 +4454,22 @@ const [pinInputModal, setPinInputModal] = useState(false);
           return s.status === 'Tidur' || s.brand_id === 'b_sleep' || tLow.includes('tidur') || tLow.includes('bobo');
         };
         const isTravelItem = (s) => Boolean(s.is_travel_block) || s.status === 'Perjalanan' || String(s.title || '').toLowerCase().includes('perjalanan');
+        const isKontenItem = (s) => {
+          if (!s) return false;
+          const st = String(s.status || '');
+          const tLow = String(s.title || '').toLowerCase();
+          return st === 'Konten' || s.brand_id === 'b_konten' || tLow.startsWith('konten:') || tLow.includes('produksi konten');
+        };
         const isMoellItem = (s) => {
-          if (!s || isOffStatus(s) || isSleepStatus(s) || isTravelItem(s)) return false;
+          if (!s || isOffStatus(s) || isSleepStatus(s) || isTravelItem(s) || isKontenItem(s)) return false;
           const tLow = String(s.title || '').toLowerCase();
           return s.brand_id === 'b_moell' || tLow.includes('moel');
         };
+        const isMomMainShift = (s) => {
+          if (!s || isOffStatus(s) || isSleepStatus(s) || isTravelItem(s) || isKontenItem(s)) return false;
+          return isMomUungScheduleItem(s);
+        };
 
-        // Tentukan rentang tanggal mulai dari hari real-time s/d akhir bulan
         let startStr = realTodayStr;
         let endStr = realTodayStr;
         const wpNow = getWibParts(nowTime);
@@ -4463,6 +4508,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         };
 
         const lines = [];
+        const counts = { open: 0, full: 0, off: 0, bookedMoell: 0 };
         let cursorDate = startStr;
         let guard = 0;
 
@@ -4476,31 +4522,33 @@ const [pinInputModal, setPinInputModal] = useState(false);
           const dayLabel = formatIdDayDate(dStr);
           const dayItems = getSchedulesCoveringDate(dStr);
 
-          // 1. Jika ada OFF / Sakit -> langsung tulis OFF
+          // 1. Jika ada OFF / Sakit -> OFF
           if (dayItems.some(isOffStatus)) {
-            lines.push(`*${dayLabel}* = *OFF*`);
+            counts.off++;
+            if (!moellHideFullOff) lines.push(`*${dayLabel}* = *OFF*`);
             continue;
           }
 
-          // 1b. Jika di tanggal ini sudah ada blok Moell -> tidak perlu buatkan jam kosong lagi
+          // 1b. Jika di tanggal ini sudah ada jadwal Moell -> tampilkan jamnya
           const ownMoellItems = schedules
             .filter(s => s && s.date === dStr && isMoellItem(s))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
           if (ownMoellItems.length > 0) {
-            const moellTimes = ownMoellItems.map(m => `${m.start_time}-${m.end_time}`).join(', ');
-            lines.push(`*${dayLabel}* = *Sudah ada jadwal Moell (${moellTimes})*`);
+            counts.bookedMoell++;
+            const moellTimes = ownMoellItems.map(m => `${formatShiftClock(m.start_time)}–${formatShiftClock(m.end_time)}`).join(', ');
+            if (!moellHideFullOff) lines.push(`*${dayLabel}* — Sudah ada jadwal Moell (${moellTimes})`);
             continue;
           }
 
           const prevDateStr = addDaysToDateStr(dStr, -1);
           const nextDateStr = addDaysToDateStr(dStr, 1);
 
-          // Kumpulkan jadwal sekitar dStr (kemarin, hari ini, besok) dalam koordinat menit terhadap dStr (0..1440)
           const relatedItems = [];
           schedules.forEach(s => {
             if (!s || !s.date) return;
             if (s.date !== prevDateStr && s.date !== dStr && s.date !== nextDateStr) return;
             if (isOffStatus(s)) return;
+            if (moellIgnoreKonten && isKontenItem(s)) return;
             const sM = timeToMinutes(s.start_time);
             const rawE = timeToMinutes(s.end_time);
             const endAbsLocal = rawE <= sM ? (rawE === 0 ? 1440 : rawE + 1440) : rawE;
@@ -4510,22 +4558,21 @@ const [pinInputModal, setPinInputModal] = useState(false);
               absStart: sM + dayOffset,
               absEnd: endAbsLocal + dayOffset,
               _isSleep: isSleepStatus(s),
-              _isTravel: isTravelItem(s)
+              _isTravel: isTravelItem(s),
+              _isKonten: isKontenItem(s)
             });
           });
 
           const travelItemsRel = relatedItems.filter(x => x._isTravel);
-
-          // Hitung total beban kerja+OTW selama 24 jam (0..1440) & blokir slot (dengan jeda istirahat ±1 jam)
           const workIntervals24h = [];
           const blockedForMoell = [];
 
           relatedItems.forEach(it => {
-            const isMomWork = !it._isTravel && !it._isSleep && (it.brand_id === 'b_momuung' || String(it.title || '').toLowerCase().includes('mom uung'));
+            const isMomWork = !it._isTravel && !it._isSleep && !it._isKonten && isMomUungScheduleItem(it);
             let effStart = it.absStart;
             let effEnd = it.absEnd;
 
-            // Jika shift Mom Uung belum punya blok OTW di kalender, otomatis tambah cadangan PP 1 jam (60 mnt) sebelum & sesudah agar jam kosong konsisten (mis. Shift 4 00:00-06:00 -> OTW 06:00-07:00 -> istirahat 07:00-08:00 -> kosong 08:00)
+            // Jika shift Mom Uung belum punya blok OTW di kalender, otomatis tambah cadangan PP 60 mnt sebelum & sesudah
             if (isMomWork) {
               const hasPreOtw = travelItemsRel.some(tr => tr.parent_travel_for === it.id && tr.absEnd <= it.absStart + 5 && tr.absEnd >= it.absStart - 5)
                 || travelItemsRel.some(tr => Math.abs(tr.absEnd - it.absStart) <= 5);
@@ -4535,14 +4582,12 @@ const [pinInputModal, setPinInputModal] = useState(false);
               if (!hasPostOtw) effEnd += 60;
             }
 
-            // Beban kerja 24 jam (tidak termasuk tidur)
             if (!it._isSleep) {
               const wS = Math.max(0, effStart);
               const wE = Math.min(1440, effEnd);
               if (wE > wS) workIntervals24h.push({ start: wS, end: wE });
             }
 
-            // Blokir slot Moell (+ jeda istirahat ±1 jam untuk non-tidur)
             const pad = it._isSleep ? 0 : bufMin;
             const bS = Math.max(winStart, effStart - pad);
             const bE = Math.min(winEnd, effEnd + pad);
@@ -4553,9 +4598,10 @@ const [pinInputModal, setPinInputModal] = useState(false);
           const occupiedWorkMins24h = mergedWork24h.reduce((sum, iv) => sum + (iv.end - iv.start), 0);
           const remainingRest24hMins = 1440 - occupiedWorkMins24h;
 
-          // 2. Jika batas minimal istirahat 24 jam aktif (> 0) & tidak cukup untuk 1 sesi Moell -> Full
+          // 2. Cek batas istirahat minimal / 24 jam
           if (minRest24Mins > 0 && (remainingRest24hMins < minRest24Mins || (remainingRest24hMins - minSlotMins) < minRest24Mins)) {
-            lines.push(`*${dayLabel}* = *FULL*`);
+            counts.full++;
+            if (!moellHideFullOff) lines.push(`*${dayLabel}* = *FULL*`);
             continue;
           }
 
@@ -4572,7 +4618,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
             if (cleanEnd - cur < minSlotMins) return;
 
             if (moellSlotMode === 'range_3') {
-              freeSlots2h.push(`${toSlotHHMM(cur)}-${toSlotHHMM(cleanEnd)}`);
+              freeSlots2h.push(`${toSlotHHMM(cur)}–${toSlotHHMM(cleanEnd)}`);
               return;
             }
             if (moellSlotMode === 'smart_3_4') {
@@ -4580,10 +4626,10 @@ const [pinInputModal, setPinInputModal] = useState(false);
                 const rem = cleanEnd - cur;
                 if (rem >= 420 || rem === 240 || rem === 300 || rem === 360) {
                   const step = (rem === 360) ? 180 : 240;
-                  freeSlots2h.push(`${toSlotHHMM(cur)}-${toSlotHHMM(cur + step)}`);
+                  freeSlots2h.push(`${toSlotHHMM(cur)}–${toSlotHHMM(cur + step)}`);
                   cur += step;
                 } else {
-                  freeSlots2h.push(`${toSlotHHMM(cur)}-${toSlotHHMM(cur + 180)}`);
+                  freeSlots2h.push(`${toSlotHHMM(cur)}–${toSlotHHMM(cur + 180)}`);
                   cur += 180;
                 }
               }
@@ -4591,7 +4637,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
             }
             const stepMin = moellSlotMode === 'chunk_4' ? 240 : (moellSlotMode === 'chunk_2' ? 120 : 180);
             while (cur + stepMin <= cleanEnd) {
-              freeSlots2h.push(`${toSlotHHMM(cur)}-${toSlotHHMM(cur + stepMin)}`);
+              freeSlots2h.push(`${toSlotHHMM(cur)}–${toSlotHHMM(cur + stepMin)}`);
               cur += stepMin;
             }
           };
@@ -4607,45 +4653,61 @@ const [pinInputModal, setPinInputModal] = useState(false);
           }
 
           if (freeSlots2h.length === 0) {
-            lines.push(`*${dayLabel}* = *FULL*`);
+            counts.full++;
+            if (!moellHideFullOff) lines.push(`*${dayLabel}* = *FULL*`);
             continue;
           }
 
-          // Label shift/agenda utama pada tanggal ini (tanpa OTW & tanpa Tidur)
-          const ownWorkItems = schedules
-            .filter(s => s && s.date === dStr && !isOffStatus(s) && !isSleepStatus(s) && !isTravelItem(s))
+          counts.open++;
+
+          // 4. Baris keterangan atas: KHUSUS Shift Mom Uung + jamnya (TIDAK menampilkan Konten / brand lain / pribadi)
+          const momShiftsToday = schedules
+            .filter(s => s && s.date === dStr && isMomMainShift(s))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
 
-          const shiftTitles = [];
-          ownWorkItems.forEach(w => {
+          const momLabels = [];
+          momShiftsToday.forEach(w => {
             const cleanT = String(w.title || '').replace(/^\[WAITING\]\s*/i, '').trim();
-            if (cleanT && !shiftTitles.includes(cleanT)) shiftTitles.push(cleanT);
+            if (!cleanT) return;
+            const stTxt = formatShiftClock(w.start_time);
+            const enTxt = formatShiftClock(w.end_time);
+            const hasTimeInTitle = /\(\d{2}[:.]\d{2}/.test(cleanT);
+            const fullLabel = (!hasTimeInTitle && stTxt && enTxt) ? `${cleanT} (${stTxt}–${enTxt})` : cleanT;
+            if (!momLabels.includes(fullLabel)) momLabels.push(fullLabel);
           });
 
-          const shiftSuffix = shiftTitles.length > 0 ? ` — ${shiftTitles.join(' + ')}` : '';
-          lines.push(`*${dayLabel}*${shiftSuffix}\nJam kosong: ${freeSlots2h.join(', ')}`);
+          const isFullyFreePriority = momLabels.length === 0 && mergedBlocked.length === 0;
+          const topSuffix = momLabels.length > 0
+            ? ` — ${momLabels.join(' + ')}`
+            : (isFullyFreePriority ? ' — Free' : '');
+
+          lines.push(`*${dayLabel}*${topSuffix}\nJam kosong: *${freeSlots2h.join(', ')} WIB*`);
         }
 
         const headerMonth = startStr.slice(0, 7) === endStr.slice(0, 7)
           ? new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(Number(startStr.slice(0, 4)), Number(startStr.slice(5, 7)) - 1, 1))).toUpperCase()
           : `${formatIdDayDate(startStr)} – ${formatIdDayDate(endStr)}`.toUpperCase();
 
-        const modeNote = moellSlotMode === 'chunk_2'
-          ? 'Slot 2 Jam'
-          : (moellSlotMode === 'chunk_4' ? 'Slot 4 Jam' : (moellSlotMode === 'chunk_3' ? 'Slot 3 Jam' : 'Durasi Live 3–4 Jam'));
+        const bodyText = lines.length > 0
+          ? lines.join('\n\n')
+          : 'Belum ada jadwal kosong pada periode ini.';
 
-        return (
-          `*JADWAL KOSONG MOELL • ${headerMonth}*\n` +
-          `Prioritas ${toSlotHHMM(winStart)}–${toSlotHHMM(winEnd)} WIB • ${modeNote}\n` +
+        const text = (
+          `*JADWAL ${headerMonth}*\n` +
           `────────────────────\n\n` +
-          (lines.length > 0 ? lines.join('\n\n') : 'Belum ada jadwal kosong pada periode ini.')
+          bodyText
         );
+
+        return { text, counts };
       }, [
         schedules, realTodayStr, nowTime, currentYear, currentMonth, daysInMonth,
         moellRangeMode, moellStartHour, moellEndHour, moellRestBufMin, moellMinRest24h,
-        moellSlotMode, moellSkipPastToday, moellRoundWholeHour, portfolioData.displayName
+        moellSlotMode, moellSkipPastToday, moellRoundWholeHour,
+        moellHideFullOff, moellIgnoreKonten, portfolioData.displayName
       ]);
 
+      const generatedMoellText = generatedMoellBundle.text;
+      const moellSummaryCounts = generatedMoellBundle.counts;
       const activeMoellText = moellCustomDraft !== null ? moellCustomDraft : generatedMoellText;
 
       const handleCopyMoellText = () => {
@@ -6935,7 +6997,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         if (!isAdmin) { setPinInputModal(true); return; }
         const snapshot = {
           app: 'Zy Schedule',
-          version: 'v29.1-moell-rounded',
+          version: 'v29.4-moell-clean',
           exportedAtWIB: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
           exportedTs: Date.now(),
           schedules: schedules.filter(s => s && !s.is_public_hold_stub),
@@ -10483,10 +10545,16 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                // =================================================================
         // ✨ V18.3: MODAL KHUSUS SHARE JADWAL KE MOELL (SALIN MANUAL KE WA)
         // =================================================================
-        moellModalOpen && isAdmin && h('div', { className: 'modal-overlay' },
-          h('div', { className: 'modal-box', style: { maxWidth: '600px', display: 'flex', flexDirection: 'column', gap: '11px' } },
+        moellModalOpen && isAdmin && h('div', {
+          className: 'modal-overlay',
+          onClick: e => { if (e.target === e.currentTarget) setMoellModalOpen(false); }
+        },
+          h('div', { className: 'modal-box', style: { maxWidth: '620px', display: 'flex', flexDirection: 'column', gap: '11px' } },
             h('div', { className: 'flex items-center justify-between', style: { borderBottom: '1.5px solid #E2E8F0', paddingBottom: '10px' } },
-              h('h3', { style: { fontSize: '16.5px', fontWeight: 900, color: '#0F172A' } }, 'Jadwal Kosong — Moell'),
+              h('div', null,
+                h('h3', { style: { fontSize: '16.5px', fontWeight: 900, color: '#0F172A' } }, 'Jadwal Kosong Live — Moell'),
+                h('div', { style: { fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '2px' } }, 'Keterangan atas khusus Shift Mom Uung (+ jamnya) • Konten disembunyikan otomatis')
+              ),
               h('button', { className: 'btn btn-soft', onClick: () => setMoellModalOpen(false) }, '✕')
             ),
 
@@ -10585,7 +10653,15 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
               )
             ),
 
-            h('div', { className: 'flex flex-wrap items-center gap-3' },
+            h('div', { style: { display: 'grid', gridTemplateColumns: isCompactPhone ? '1fr' : '1fr 1fr', gap: '6px 12px', padding: '2px 2px' } },
+              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#0F172A', cursor: 'pointer' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: moellRoundWholeHour,
+                  onChange: e => { setMoellRoundWholeHour(e.target.checked); setMoellCustomDraft(null); }
+                }),
+                'Genapkan jam ke bulat (:00)'
+              ),
               h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#2B4F45', cursor: 'pointer' } },
                 h('input', {
                   type: 'checkbox',
@@ -10594,14 +10670,30 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
                 }),
                 'Lewati jam yang sudah lewat'
               ),
-              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#0F172A', cursor: 'pointer' } },
+              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#0369A1', cursor: 'pointer' } },
                 h('input', {
                   type: 'checkbox',
-                  checked: moellRoundWholeHour,
-                  onChange: e => { setMoellRoundWholeHour(e.target.checked); setMoellCustomDraft(null); }
+                  checked: moellHideFullOff,
+                  onChange: e => { setMoellHideFullOff(e.target.checked); setMoellCustomDraft(null); }
                 }),
-                'Genapkan jam ke bulat (:00)'
+                'Hanya tampilkan hari kosong (tanpa FULL/OFF)'
+              ),
+              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#6D28D9', cursor: 'pointer' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: moellIgnoreKonten,
+                  onChange: e => { setMoellIgnoreKonten(e.target.checked); setMoellCustomDraft(null); }
+                }),
+                'Abaikan blok Konten (Konten fleksibel untuk Live)'
               )
+            ),
+
+            // Ringkasan Cepat Sebelum Salin
+            h('div', { className: 'flex flex-wrap items-center gap-1-5 font-mono', style: { fontSize: '11px', fontWeight: 800 } },
+              h('span', { style: { background: '#DCFCE7', color: '#065F46', border: '1px solid #86EFAC', padding: '2.5px 9px', borderRadius: '999px' } }, `✅ ${moellSummaryCounts.open} Hari Kosong`),
+              moellSummaryCounts.full > 0 && h('span', { style: { background: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5', padding: '2.5px 9px', borderRadius: '999px' } }, `🔒 ${moellSummaryCounts.full} FULL`),
+              moellSummaryCounts.off > 0 && h('span', { style: { background: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1', padding: '2.5px 9px', borderRadius: '999px' } }, `☕ ${moellSummaryCounts.off} OFF`),
+              moellSummaryCounts.bookedMoell > 0 && h('span', { style: { background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', padding: '2.5px 9px', borderRadius: '999px' } }, `✨ ${moellSummaryCounts.bookedMoell} Sudah Moell`)
             ),
 
             // Kotak Teks Siap Edit & Salin Manual
