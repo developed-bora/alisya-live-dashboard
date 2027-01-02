@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=6.0, user-scalable=yes, viewport-fit=cover">
   <title>Lisy (@chocoovora) — Official Media Kit, Portfolio &amp; Rate Card ✨</title>
   <meta name="theme-color" content="#0B1324">
-  <meta name="ui-build" content="v62.0-optimized-sync" data-ui-build="v62.0-optimized-sync">
+  <meta name="ui-build" content="v62.1-pin-clean" data-ui-build="v62.1-pin-clean">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./img/lisy-profile.jpg">
   <meta name="apple-mobile-web-app-title" content="Lisy Media Kit">
@@ -3639,6 +3639,7 @@ body { padding-bottom: calc(134px + env(safe-area-inset-bottom)) !important; }
 .pf-hero h2 { font-size: 24px !important; }
 .pf-rc-poster-title { font-size: 22px !important; }
 }
+.pin-masked-input { -webkit-text-security: disc; text-security: disc; }
 </style>
 </head>
 <body>
@@ -6132,6 +6133,14 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const [enteredPin, setEnteredPin] = useState('');
       const [pinError, setPinError] = useState(false);
       const [pinChecking, setPinChecking] = useState(false);
+      const pinFieldNameRef = useRef('pf_adm_pin_' + Math.random().toString(36).slice(2, 8));
+      const supportsCssMask = useMemo(() => {
+        try { return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc'); } catch (e) { return false; }
+      }, []);
+      useEffect(() => {
+        setEnteredPin('');
+        setPinError(false);
+      }, [pinInputModal]);
       const [adminBarOpenMobile, setAdminBarOpenMobile] = useState(false);
       // 🛰️ V59.0: LIVE VISITOR, DEVICE FINGERPRINT & ADMIN SECURITY RADAR STATES
       const DEFAULT_RADAR_CONFIG = {
@@ -11699,6 +11708,7 @@ const togglePortfolioVisibility = () => {
             recordAccessLog('ADMIN_LOGIN_OK', 'Login Admin berhasil (PIN terverifikasi)');
             notify(`🔓 Mode Admin aktif.${authWarn}`);
           } else {
+            setEnteredPin('');
             setPinError(true);
             recordAccessLog('ADMIN_LOGIN_FAIL', 'Percobaan PIN Admin gagal');
           }
@@ -26328,21 +26338,36 @@ const togglePortfolioVisibility = () => {
           );
         })(),
 
-        // MODAL PIN ADMIN
-        pinInputModal && h('div', { className: 'modal-overlay' },
+        // MODAL PIN ADMIN (ANTI-AUTOFILL BROWSER & AUTO-BERSIH)
+        pinInputModal && h('div', {
+          className: 'modal-overlay',
+          onClick: e => { if (e.target === e.currentTarget) { setEnteredPin(''); setPinError(false); setPinInputModal(false); } }
+        },
           h('div', { className: 'modal-box', role: 'dialog', 'aria-modal': true, style: { maxWidth: '320px', textAlign: 'center' } },
             h('h3', { style: { fontSize: '15px', fontWeight: 800, color: '#0F172A', marginBottom: '12px' } }, '🔑 Admin Access'),
-            h('form', { onSubmit: handleVerifyPin, style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+            h('form', { onSubmit: handleVerifyPin, autoComplete: 'off', style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
               h('input', {
-                type: 'password', maxLength: 6, autoFocus: true, value: enteredPin,
-                onChange: e => { setEnteredPin(e.target.value); setPinError(false); },
+                type: supportsCssMask ? 'text' : (enteredPin.length > 0 ? 'password' : 'text'),
+                name: pinFieldNameRef.current,
+                inputMode: 'numeric',
+                autoComplete: 'off',
+                autoCorrect: 'off',
+                autoCapitalize: 'off',
+                spellCheck: false,
+                'data-lpignore': 'true',
+                'data-1p-ignore': 'true',
+                'data-form-type': 'other',
+                maxLength: 6,
+                autoFocus: true,
+                value: enteredPin,
+                onChange: e => { setEnteredPin(e.target.value.replace(/\s+/g, '')); setPinError(false); },
                 placeholder: 'Masukkan PIN',
-                className: 'font-mono',
+                className: `font-mono ${supportsCssMask ? 'pin-masked-input' : ''}`,
                 style: { textAlign: 'center', fontSize: '18px', letterSpacing: '0.25em' }
               }),
               pinError && h('div', { style: { color: '#E11D48', fontSize: '11px', fontWeight: 800 } }, 'PIN salah!'),
               h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' } },
-                h('button', { type: 'button', className: 'btn btn-soft', onClick: () => setPinInputModal(false) }, 'Batal'),
+                h('button', { type: 'button', className: 'btn btn-soft', onClick: () => { setEnteredPin(''); setPinError(false); setPinInputModal(false); } }, 'Batal'),
                 h('button', { type: 'submit', className: 'btn btn-gold', disabled: pinChecking || !enteredPin.trim() }, pinChecking ? '⏳ Memverifikasi...' : 'Buka Akses')
               )
             )
