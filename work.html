@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=6.0, user-scalable=yes, viewport-fit=cover">
   <title>Zy Schedule — Official Work Schedule &amp; Live Availability</title>
   <meta name="theme-color" content="#0B1324">
-  <meta name="ui-build" content="v29.0-complete-suite" data-ui-build="v29.0-complete-suite">
+  <meta name="ui-build" content="v29.1-moell-rounded" data-ui-build="v29.1-moell-rounded">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./img/lisy-profile.jpg">
   <meta name="mobile-web-app-capable" content="yes">
@@ -2541,6 +2541,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
       const [moellRestBufMin, setMoellRestBufMin] = useState(60); // 1 jam istirahat sebelum & sesudah
       const moellMinRest24h = 6; // < 6 jam istirahat/24j => Full
       const [moellSkipPastToday, setMoellSkipPastToday] = useState(true);
+      const [moellRoundWholeHour, setMoellRoundWholeHour] = useState(true);
       const [moellCustomDraft, setMoellCustomDraft] = useState(null);
       const [showGuideBanner, setShowGuideBanner] = useState(true);
       const [bookingData, setBookingData] = useState({
@@ -4553,8 +4554,9 @@ const [pinInputModal, setPinInputModal] = useState(false);
 
           const freeSlots2h = [];
           const pushTwoHourChunks = (gapStart, gapEnd) => {
-            let cur = gapStart;
-            while (cur + 120 <= gapEnd) {
+            let cur = moellRoundWholeHour ? Math.ceil(gapStart / 60) * 60 : gapStart;
+            const cleanEnd = moellRoundWholeHour ? Math.floor(gapEnd / 60) * 60 : gapEnd;
+            while (cur + 120 <= cleanEnd) {
               freeSlots2h.push(`${toSlotHHMM(cur)}-${toSlotHHMM(cur + 120)}`);
               cur += 120;
             }
@@ -4602,7 +4604,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
       }, [
         schedules, realTodayStr, nowTime, currentYear, currentMonth, daysInMonth,
         moellRangeMode, moellStartHour, moellEndHour, moellRestBufMin, moellMinRest24h,
-        moellSkipPastToday, portfolioData.displayName
+        moellSkipPastToday, moellRoundWholeHour, portfolioData.displayName
       ]);
 
       const activeMoellText = moellCustomDraft !== null ? moellCustomDraft : generatedMoellText;
@@ -5186,8 +5188,9 @@ const [pinInputModal, setPinInputModal] = useState(false);
           let curM = dStr === realTodayStr ? Math.max(winStart, Math.ceil(nowMin / 60) * 60) : winStart;
           const free2h = [];
           const pushChunks = (a, b) => {
-            let c = a;
-            while (c + 120 <= b) {
+            let c = Math.ceil(a / 60) * 60;
+            const cleanEnd = Math.floor(b / 60) * 60;
+            while (c + 120 <= cleanEnd) {
               free2h.push({ start: toSlotHHMM(c), end: toSlotHHMM(c + 120) });
               c += 120;
             }
@@ -6891,7 +6894,7 @@ const [pinInputModal, setPinInputModal] = useState(false);
         if (!isAdmin) { setPinInputModal(true); return; }
         const snapshot = {
           app: 'Zy Schedule',
-          version: 'v29.0-complete-suite',
+          version: 'v29.1-moell-rounded',
           exportedAtWIB: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
           exportedTs: Date.now(),
           schedules: schedules.filter(s => s && !s.is_public_hold_stub),
@@ -9953,7 +9956,6 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
               )
             ),
 
-            // Filter Bar Lintas Tahun
             h('div', { className: 'exec-card', style: { padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '9px' } },
               h('div', { style: { display: 'grid', gridTemplateColumns: isCompactPhone ? '1fr' : '1.5fr repeat(5, minmax(105px, 1fr))', gap: '7px' } },
                 h('input', {
@@ -10520,13 +10522,23 @@ activeTab === 'calendar' && h('div', { style: { display: 'flex', flexDirection: 
               )
             ),
 
-            h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#2B4F45', cursor: 'pointer' } },
-              h('input', {
-                type: 'checkbox',
-                checked: moellSkipPastToday,
-                onChange: e => { setMoellSkipPastToday(e.target.checked); setMoellCustomDraft(null); }
-              }),
-              'Lewati jam yang sudah lewat'
+            h('div', { className: 'flex flex-wrap items-center gap-3' },
+              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#2B4F45', cursor: 'pointer' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: moellSkipPastToday,
+                  onChange: e => { setMoellSkipPastToday(e.target.checked); setMoellCustomDraft(null); }
+                }),
+                'Lewati jam yang sudah lewat'
+              ),
+              h('label', { className: 'flex items-center gap-1-5', style: { fontSize: '12px', fontWeight: 800, color: '#0F172A', cursor: 'pointer' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: moellRoundWholeHour,
+                  onChange: e => { setMoellRoundWholeHour(e.target.checked); setMoellCustomDraft(null); }
+                }),
+                'Genapkan jam ke bulat (:00)'
+              )
             ),
 
             // Kotak Teks Siap Edit & Salin Manual
